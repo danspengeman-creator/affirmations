@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12141c">
+<meta name="description" content="Positive affirmations read aloud by your phone">
+<title>Affirmations</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #12141c;
+    --panel: #1c1f2b;
+    --panel2: #252939;
+    --text: #f3f1ea;
+    --muted: #9aa0b4;
+    --accent: #f2b45c;
+    --accent2: #7fc8b5;
+    --heart: #ff6b81;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at top, #1e2333 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+    min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px 6px;
+  }
+  header h1 { font-size: 1.25rem; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  header h1 span { color: var(--accent); }
+  .icon-btn {
+    background: var(--panel); border: 1px solid #2d3245; border-radius: 50%;
+    width: 46px; height: 46px; display: grid; place-items: center; font-size: 1.3rem;
+  }
+  .chips {
+    display: flex; gap: 8px; overflow-x: auto; padding: 8px 18px 10px;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; padding: 9px 14px; border-radius: 999px;
+    background: var(--panel); border: 1px solid #2d3245; color: var(--muted);
+    font-size: .95rem; white-space: nowrap;
+  }
+  .chip.on { background: var(--accent); color: #1b1408; border-color: var(--accent); font-weight: 600; }
+  .chip.fav.on { background: var(--heart); border-color: var(--heart); color: #fff; }
+
+  main {
+    flex: 1; display: flex; flex-direction: column; justify-content: center;
+    padding: 10px 22px;
+  }
+  .card {
+    background: linear-gradient(160deg, var(--panel) 0%, #171a24 100%);
+    border: 1px solid #2a2f42; border-radius: 26px;
+    padding: 28px 24px 22px; min-height: 42vh;
+    display: flex; flex-direction: column; justify-content: space-between;
+    box-shadow: 0 20px 50px rgba(0,0,0,.35);
+    transition: box-shadow .4s;
+  }
+  .card.speaking { box-shadow: 0 0 0 2px rgba(242,180,92,.55), 0 20px 50px rgba(0,0,0,.35); }
+  .theme-label { color: var(--accent2); font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; }
+  .phrase {
+    font-size: clamp(1.8rem, 7.5vw, 3rem); line-height: 1.25; font-weight: 500;
+    margin: 18px 0; transition: opacity .35s ease;
+    font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  }
+  .phrase.fade { opacity: 0; }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: .9rem; }
+  .card-actions { display: flex; gap: 10px; }
+  .card-actions button {
+    background: var(--panel2); border: 1px solid #343a50; border-radius: 999px;
+    padding: 9px 14px; font-size: .95rem; display: flex; gap: 6px; align-items: center;
+  }
+  .card-actions .faved { color: var(--heart); border-color: var(--heart); }
+
+  .controls {
+    display: flex; align-items: center; justify-content: center; gap: 22px;
+    padding: 20px 18px 8px;
+  }
+  .ctl {
+    width: 62px; height: 62px; border-radius: 50%; border: 1px solid #2d3245;
+    background: var(--panel); font-size: 1.5rem; display: grid; place-items: center;
+  }
+  .ctl.play {
+    width: 88px; height: 88px; font-size: 2.2rem; border: none;
+    background: var(--accent); color: #1b1408; box-shadow: 0 8px 26px rgba(242,180,92,.35);
+  }
+  .ctl.on { border-color: var(--accent2); color: var(--accent2); }
+  .ctl svg { width: 1em; height: 1em; fill: currentColor; }
+  .status { text-align: center; color: var(--muted); font-size: .9rem; min-height: 1.4em; padding: 4px 18px 18px; }
+
+  /* Settings sheet */
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 10; }
+  .sheet-bg.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
+    background: var(--panel); border-radius: 24px 24px 0 0; border-top: 1px solid #2d3245;
+    max-height: 88vh; overflow-y: auto;
+    padding: 18px 20px calc(24px + env(safe-area-inset-bottom));
+    transform: translateY(105%); transition: transform .3s ease;
+  }
+  .sheet.open { transform: translateY(0); }
+  .sheet h2 { margin: 4px 0 14px; font-size: 1.2rem; display: flex; justify-content: space-between; align-items: center; }
+  .field { margin: 0 0 18px; }
+  .field label { display: flex; justify-content: space-between; font-size: .95rem; color: var(--muted); margin-bottom: 8px; }
+  .field label b { color: var(--text); font-weight: 600; }
+  select, input[type=range] { width: 100%; }
+  select {
+    background: var(--panel2); color: var(--text); border: 1px solid #343a50;
+    border-radius: 12px; padding: 12px; font-size: 1rem;
+  }
+  input[type=range] { accent-color: var(--accent); height: 32px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn {
+    background: var(--panel2); border: 1px solid #343a50; border-radius: 12px;
+    padding: 12px 16px; font-size: 1rem;
+  }
+  .btn.primary { background: var(--accent); color: #1b1408; border-color: var(--accent); font-weight: 600; }
+  .seg { display: flex; background: var(--panel2); border-radius: 12px; border: 1px solid #343a50; overflow: hidden; }
+  .seg button { flex: 1; padding: 11px 0; border: none; background: none; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: #1b1408; font-weight: 600; }
+  .hint { color: var(--muted); font-size: .85rem; line-height: 1.4; margin: 6px 0 0; }
+  .hidden-list { list-style: none; padding: 0; margin: 10px 0 0; }
+  .hidden-list li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #2d3245; font-size: .95rem; }
+  .hidden-list button { flex: 0 0 auto; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-size: 1.1rem; }
+  hr { border: none; border-top: 1px solid #2d3245; margin: 22px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>&#9728; <span>Affirmations</span></h1>
+  <button class="icon-btn" id="openSettings" aria-label="Settings">&#9881;</button>
+</header>
+
+<nav class="chips" id="chips" aria-label="Themes"></nav>
+
+<main>
+  <div class="card" id="card">
+    <div class="theme-label" id="themeLabel"></div>
+    <div class="phrase" id="phrase" role="status" aria-live="polite"></div>
+    <div class="card-foot">
+      <span id="counter"></span>
+      <div class="card-actions">
+        <button id="favBtn" aria-label="Favorite">&#9825; <span>Save</span></button>
+        <button id="hideBtn" aria-label="Hide this phrase">&#10005; <span>Hide</span></button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="controls">
+  <button class="ctl" id="shuffleBtn" aria-label="Shuffle" title="Shuffle">
+    <svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2 1.4-1.4ZM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4h-5.5Zm.3 9.4-1.4 1.4 3.1 3.1-2 2H20v-5.5l-2 2-3.2-3Z"/></svg>
+  </button>
+  <button class="ctl" id="prevBtn" aria-label="Previous">
+    <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 18V6z"/></svg>
+  </button>
+  <button class="ctl play" id="playBtn" aria-label="Play">
+    <svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+  <button class="ctl" id="nextBtn" aria-label="Next">
+    <svg viewBox="0 0 24 24"><path d="M6 18 14.5 12 6 6v12zM16 6h2v12h-2z"/></svg>
+  </button>
+  <button class="ctl" id="speakBtn" aria-label="Say this one" title="Say this one">
+    <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+  </button>
+</div>
+<div class="status" id="status"></div>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<section class="sheet" id="sheet" aria-label="Settings">
+  <h2>Voice and playback <button class="icon-btn" id="closeSettings" aria-label="Close">&#10005;</button></h2>
+
+  <div class="field">
+    <label for="voiceSel">Voice</label>
+    <select id="voiceSel"></select>
+    <p class="hint" id="voiceHint">Voices come from your phone. On Android, the most natural ones are usually Google voices. You can add more in Settings &gt; Accessibility &gt; Text-to-speech output &gt; Speech Services by Google &gt; Install voice data.</p>
+  </div>
+  <div class="field">
+    <label for="rate">Speed <b id="rateVal"></b></label>
+    <input type="range" id="rate" min="0.5" max="1.5" step="0.05">
+  </div>
+  <div class="field">
+    <label for="pitch">Pitch <b id="pitchVal"></b></label>
+    <input type="range" id="pitch" min="0.5" max="1.5" step="0.05">
+  </div>
+  <div class="row"><button class="btn" id="testVoice">Test voice</button><button class="btn" id="resetVoice">Reset voice settings</button></div>
+
+  <hr>
+  <div class="field">
+    <label for="gap">Pause between phrases <b id="gapVal"></b></label>
+    <input type="range" id="gap" min="1" max="30" step="1">
+  </div>
+  <div class="field">
+    <label>Say each phrase</label>
+    <div class="seg" id="repeatSeg">
+      <button data-v="1">Once</button><button data-v="2">Twice</button><button data-v="3">3 times</button>
+    </div>
+  </div>
+  <div class="field">
+    <label>Keep the screen on while playing</label>
+    <div class="seg" id="wakeSeg">
+      <button data-v="1">On</button><button data-v="0">Off</button>
+    </div>
+    <p class="hint">Phones often stop speaking when the screen turns off, so this is on by default.</p>
+  </div>
+
+  <hr>
+  <div class="field">
+    <label>Hidden phrases <b id="hiddenCount"></b></label>
+    <div class="row"><button class="btn" id="toggleHiddenList">Show list</button><button class="btn" id="unhideAll">Unhide all</button></div>
+    <ul class="hidden-list" id="hiddenList" hidden></ul>
+  </div>
+  <p class="hint" id="aboutLine"></p>
+</section>
+
+<script>
+/* ==========================================================
+   Affirmations content. Each phrase gets a stable id like
+   "worth-001" so recorded audio files can be matched later.
+   ========================================================== */
+const THEMES = [
+{"id": "worth", "name": "Worth and value", "items": ["You are valuable.", "You matter, exactly as you are.", "Your worth is not measured by how much you get done today.", "You are enough.", "You deserve kindness, including your own.", "The people in your life are better because you are in it.", "Your presence makes a difference.", "You have value that no bad day can take away.", "You are worthy of love and respect.", "Your voice deserves to be heard.", "You bring something to the world that no one else can.", "You do not have to earn your place. You already belong.", "Your effort counts, even when no one sees it.", "You are a good person with a good heart.", "Who you are matters more than what you do.", "You are allowed to take up space.", "Your needs are important too.", "You are worthy of rest, joy and good things.", "Your heart is one of your greatest strengths.", "You are respected by the people who know you best.", "You have earned the trust of those around you.", "You are not your mistakes.", "Your kindness has a ripple effect you may never fully see.", "You are a gift to the people who love you.", "Nothing about you needs to be fixed for you to be loved.", "You are worth the time it takes to care for yourself.", "You add warmth to every room you walk into.", "Your character speaks louder than any title.", "You are seen and you are appreciated.", "You are deeply valued.", "You have always been worth it.", "Today you can treat yourself like someone who matters, because you do."]},
+{"id": "family", "name": "Family and stability", "items": ["You bring stability to the family.", "Your family feels safe because of you.", "You are a steady presence in your home.", "Your consistency is a quiet kind of love.", "Your family can count on you.", "You are building a home full of love.", "The way you show up for your family matters more than you know.", "You are a strong foundation for the people you love.", "Your patience at home makes a lasting difference.", "You create calm for the people around you.", "You are a loving partner.", "Your family is grateful for you, even on days they forget to say it.", "You protect and provide with a loyal heart.", "Your home is a place of warmth because you help make it one.", "You hold your family together with love.", "Small acts of care add up to a strong family.", "Your love is felt in the everyday moments.", "You keep showing up, and that is what family needs most.", "You lead your family with care and humility.", "Your steadiness helps everyone breathe easier.", "You are the kind of anchor every family hopes for.", "The traditions you build will be remembered.", "Your family is lucky to have you.", "You can be strong and gentle at the same time.", "Your home is filled with laughter you helped create.", "You are dependable, and that is a rare gift.", "The love you give comes back to you.", "You make hard days easier for the people you love.", "Your family knows they are not alone because they have you.", "You are creating memories that will last a lifetime.", "You bring peace to your home.", "Together, your family can handle whatever comes."]},
+{"id": "parent", "name": "Parenting", "items": ["You are a great parent.", "Your kids are learning what love looks like by watching you.", "The time you spend with your kids is never wasted.", "Your children feel safe with you.", "You are raising kind and confident kids.", "Your kids will remember how you made them feel.", "You are the parent your kids need.", "Every bedtime story and every hug is shaping a life.", "You teach by example every single day.", "Your patience is planting seeds that will grow for years.", "Your kids light up when you walk into the room.", "You do not have to be a perfect parent to be a wonderful one.", "Your laughter with your kids is building something beautiful.", "You are showing your children how to be strong and kind.", "Your kids are proud of you.", "You are present, and presence is what kids remember.", "You can repair any hard moment with love.", "Your encouragement helps your kids believe in themselves.", "You are a role model in ways you may not even notice.", "Playing with your kids is one of the most important things you do.", "You are helping your kids become who they are meant to be.", "Your love gives your children roots and wings.", "Your kids are lucky to have someone who cares this much.", "You listen to your kids, and they feel heard.", "The values you live are the values they will carry.", "Even on tired days, your love shines through.", "You are giving your children a childhood full of good memories.", "Your kids will grow up knowing they were wanted and loved.", "You are learning and growing right alongside your kids.", "Each day you get another chance to show them love.", "Your kids see a hero when they look at you.", "You are exactly the right parent for your family."]},
+{"id": "resilience", "name": "Resilience", "items": ["You have gotten through every hard day so far.", "You are stronger than you think.", "Setbacks are part of the story, not the end of it.", "You can do hard things.", "You bend, but you do not break.", "Every challenge is building your strength.", "You have made it through hard seasons before, and you will again.", "You are allowed to struggle and still be strong.", "You keep going, and that takes courage.", "Your persistence will carry you through.", "Hard times do not last forever. Better days are coming.", "You rise every time you fall.", "You are learning from this, and you will come out wiser.", "You have what it takes.", "One step at a time is still progress.", "You are tougher than any obstacle in front of you.", "You can handle whatever today brings.", "You are not starting over. You are starting from experience.", "Your resilience is an inspiration to others.", "Even slow progress is progress.", "You have overcome so much already.", "You trust yourself to find a way.", "This moment is hard, and you are harder to defeat.", "You get back up. That is who you are.", "You are building grit that will serve you for life.", "Difficult does not mean impossible.", "You are capable of adapting to anything.", "Every storm runs out of rain.", "You are made of stronger stuff than your problems.", "The challenges you face are shaping a stronger you.", "You keep your head up, even when it feels heavy.", "You will look back on this and be proud of how you handled it."]},
+{"id": "calm", "name": "Calm and peace", "items": ["Breathe in calm. Breathe out tension.", "You are calm and in control.", "This moment is enough.", "You can slow down. There is time.", "Peace begins with this breath.", "You let go of what you cannot control.", "Your mind is quiet and clear.", "You are safe right now.", "You release worry and welcome ease.", "You respond with calm instead of reacting with stress.", "Stillness is available to you anytime.", "You give yourself permission to pause.", "Your shoulders are relaxed. Your jaw is soft.", "Not everything needs an answer today.", "You can take things one moment at a time.", "You choose peace over perfection.", "Your body knows how to relax.", "The noise around you does not have to enter your mind.", "You are grounded and steady.", "You let each breath carry away a little more tension.", "Calm is your natural state.", "You handle pressure with a clear head.", "You can be at peace even when things are unfinished.", "Your thoughts are passing clouds. You are the sky.", "You trust that things are unfolding as they should.", "You are allowed to rest your mind.", "Right here, right now, you are okay.", "You meet each moment with patience.", "Quiet strength lives inside you.", "You let go of yesterday and do not borrow trouble from tomorrow.", "Your peace is worth protecting.", "With every breath, you feel a little lighter."]},
+{"id": "healing", "name": "Healing and strength", "items": ["Your body is healing every day.", "Each gentle rep is helping you heal.", "Your elbow is getting stronger, little by little.", "Healing takes time, and you are giving it that time.", "You are patient with your body as it recovers.", "Small gains are still gains.", "You listen to your body and respect its limits.", "Rest is part of getting stronger.", "You are rebuilding strength the smart way.", "Your body is wise and knows how to heal.", "Every day of rehab is an investment in your future.", "You are doing everything you can to recover, and that is enough.", "Pain is temporary. Your progress is real.", "You trust the process of healing.", "Your arm is getting a little more capable every week.", "You show up for your recovery, and it shows.", "You are gentle with yourself on the harder days.", "You celebrate each improvement, no matter how small.", "Strength comes back with patience and consistency.", "Your body is resilient and responds to care.", "You give your joints and muscles the kindness they need.", "You are healing, inside and out.", "Recovery is not a straight line, and that is okay.", "You are proud of the work you put into your health.", "Every stretch and every exercise moves you forward.", "Your body has carried you through so much. You can trust it.", "You are moving toward full strength.", "Healing is happening even when you cannot feel it.", "You honor your body by taking care of it.", "You will lift, carry and play again with ease.", "Your patience today builds your strength tomorrow.", "You are becoming stronger than before."]},
+{"id": "confidence", "name": "Confidence and courage", "items": ["You believe in yourself.", "You are capable and confident.", "You trust your own judgment.", "You have the skills to handle this.", "You are brave enough to try.", "You speak with confidence and listen with care.", "You make good decisions.", "You have handled big things before. You can handle this too.", "Your confidence grows every time you keep a promise to yourself.", "You are allowed to be proud of yourself.", "You face the day with courage.", "You are ready for what comes next.", "Fear is just a feeling. You can move forward anyway.", "You do not need to have it all figured out to take the next step.", "You bring real skill and experience to everything you do.", "You stand tall in who you are.", "Your ideas are valuable.", "Asking for help is a sign of strength, and you are strong.", "You learn quickly and adapt well.", "You are a problem solver.", "You trust yourself to figure it out.", "Courage is acting even when you feel afraid, and you do.", "You lead with confidence and kindness.", "You have earned your confidence.", "You can do this.", "You walk into today with your head held high.", "You are equal to the task in front of you.", "Your quiet confidence inspires others.", "You are allowed to be bold.", "You keep your word, and people trust you for it.", "You know more than you give yourself credit for.", "You are proud of the person you are becoming."]},
+{"id": "growth", "name": "Growth and purpose", "items": ["You are growing every day.", "You are becoming the best version of yourself.", "Every day is a fresh start.", "Your life has meaning and purpose.", "You are open to learning new things.", "Mistakes are how you learn and grow.", "You are moving in the right direction.", "You have so much good ahead of you.", "Your best days are still to come.", "You make a positive difference in the world.", "You are curious and eager to grow.", "Today you take one small step toward your goals.", "Your habits are shaping a life you will be proud of.", "You are not behind. You are right on your own path.", "You use your gifts to help others.", "You are building something that matters.", "Progress matters more than perfection.", "You are always allowed to begin again.", "You invest in yourself because you are worth it.", "You are learning to be patient with your own growth.", "Your goals are within reach.", "You have a clear sense of what matters most.", "You are becoming wiser with every experience.", "Your work has value and meaning.", "You turn challenges into lessons.", "You are proud of how far you have come.", "You choose to focus on what you can control.", "You are planting seeds for a bright future.", "Every day you get better at being you.", "You make choices that line up with your values.", "You are exactly where you need to be to take the next step.", "Your story is still being written, and it is a good one."]},
+{"id": "gratitude", "name": "Gratitude and joy", "items": ["You are grateful for this day.", "There is so much good in your life.", "You notice the small joys around you.", "You are thankful for the people who love you.", "Joy is available to you right now.", "You find something to smile about every day.", "Your life is full of blessings.", "You appreciate the simple moments.", "You are grateful for your body and all it does for you.", "You welcome happiness into your life.", "Laughter comes easily to you.", "You see beauty in ordinary things.", "Today holds good things for you.", "You are grateful for your home and the people in it.", "Gratitude fills your heart and lightens your mind.", "You allow yourself to enjoy good moments fully.", "You are thankful for how far you have come.", "There is always something to be grateful for.", "You choose to focus on what is going right.", "Your heart is full.", "You share your joy freely with others.", "You are thankful for the chance to grow.", "You notice kindness and return it.", "Happiness lives in the little things, and you find it.", "You are grateful for your strength and your healing.", "Every sunrise is a new reason to be thankful.", "Your life is a good life.", "You savor the good moments with your family.", "You carry a grateful heart into everything you do.", "Joy and peace are part of your everyday life.", "You are thankful for the lessons hard times have taught you.", "Good things are coming your way."]},
+{"id": "kindness", "name": "Rest and self-kindness", "items": ["You are allowed to rest.", "You treat yourself with the same kindness you give to others.", "You forgive yourself for past mistakes.", "You do not have to do it all today.", "It is okay to ask for help.", "You are doing your best, and your best is enough.", "You speak to yourself with kindness.", "Taking care of yourself helps you take care of others.", "You deserve a good night of sleep.", "You are allowed to say no.", "You let go of guilt that no longer serves you.", "You are human, and that is okay.", "You give yourself grace.", "Your feelings are valid.", "You do not have to carry everything alone.", "You can be a work in progress and still be proud of yourself.", "Rest is productive.", "You release the need to be perfect.", "You are gentle with yourself today.", "You honor your limits without judgment.", "You are your own best friend.", "You make time for the things that refill you.", "Slowing down is a strength, not a weakness.", "You let yourself off the hook for things outside your control.", "You deserve the same patience you give your kids.", "You care for your mind as much as your body.", "It is okay to have a hard day.", "Tomorrow is a new chance, and tonight you can rest.", "You let yourself enjoy downtime without guilt.", "You accept yourself fully.", "You are kind to yourself in thought and word.", "You are worthy of your own love."]}
+];
+
+/* ==========================================================
+   Audio source. Today every phrase is spoken by the phone's
+   built-in text-to-speech. To switch to recorded AI voice
+   files later, drop files named by phrase id (for example
+   audio/worth-001.mp3) into the repo and set enabled: true.
+   Any phrase without a file falls back to the phone voice.
+   ========================================================== */
+const AUDIO_FILES = { enabled: false, base: "audio/", ext: ".mp3" };
+
+const ALL = [];
+THEMES.forEach(t => t.items.forEach((text, i) => {
+  ALL.push({ id: t.id + "-" + String(i + 1).padStart(3, "0"), theme: t.id, themeName: t.name, text });
+}));
+const BY_ID = Object.fromEntries(ALL.map(p => [p.id, p]));
+
+/* ---------------- Saved state ---------------- */
+const KEY = "affirmations.v1";
+const DEFAULTS = { theme: "all", favOnly: false, shuffle: true, voiceURI: "", rate: 0.9, pitch: 1.0, gap: 4, repeat: 1, wake: 1, favs: [], hidden: [], lastId: "" };
+let S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}"));
+const favs = new Set(S.favs), hidden = new Set(S.hidden);
+function save() { S.favs = [...favs]; S.hidden = [...hidden]; localStorage.setItem(KEY, JSON.stringify(S)); }
+
+/* ---------------- Playlist ---------------- */
+let list = [], pos = 0;
+function buildList(keepId) {
+  list = ALL.filter(p => !hidden.has(p.id)
+    && (S.theme === "all" || p.theme === S.theme)
+    && (!S.favOnly || favs.has(p.id)));
+  if (S.shuffle) {
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  }
+  const idx = keepId ? list.findIndex(p => p.id === keepId) : -1;
+  if (idx >= 0) {
+    if (S.shuffle) { const [p] = list.splice(idx, 1); list.unshift(p); pos = 0; } else pos = idx;
+  } else pos = 0;
+}
+const current = () => list[pos];
+
+/* ---------------- Voice (Web Speech API) ---------------- */
+const synth = window.speechSynthesis;
+let voices = [];
+function voiceScore(v) {
+  const n = (v.name + " " + v.voiceURI).toLowerCase();
+  let s = 0;
+  if (/^en[-_]us/i.test(v.lang)) s += 40; else if (/^en/i.test(v.lang)) s += 25; else return -1;
+  if (/natural|neural|premium|enhanced|wavenet|online/.test(n)) s += 30;
+  if (/google/.test(n)) s += 20;
+  if (/samantha|aria|jenny|guy|ava|allison|evan|nathan|zoe|tom/.test(n)) s += 10;
+  if (/network/.test(n)) s += 8;
+  if (v.localService === false) s += 5;
+  if (/compact|espeak|robot|novelty|whisper|zarvox|bad news|bells|boing|bubbles|cellos|trinoids|albert|jester|organ|superstar|wobble/.test(n)) s -= 50;
+  return s;
+}
+function loadVoices() {
+  if (!synth) return;
+  voices = synth.getVoices().filter(v => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a));
+  const sel = $("voiceSel");
+  sel.innerHTML = "";
+  if (!voices.length) { sel.innerHTML = "<option>Default phone voice</option>"; return; }
+  voices.forEach(v => {
+    const o = document.createElement("option");
+    o.value = v.voiceURI;
+    o.textContent = v.name.replace(/\s*\(.*?\)\s*/g, " ").trim() + " (" + v.lang + ")" + (v === voices[0] ? "  best match" : "");
+    sel.appendChild(o);
+  });
+  if (!S.voiceURI || !voices.some(v => v.voiceURI === S.voiceURI)) S.voiceURI = voices[0].voiceURI;
+  sel.value = S.voiceURI;
+}
+function pickVoice() { return voices.find(v => v.voiceURI === S.voiceURI) || voices[0] || null; }
+
+/* Speak one phrase with the phone voice. Resolves when finished. */
+function speakTTS(text) {
+  return new Promise(resolve => {
+    if (!synth) { setTimeout(resolve, 2500); return; }
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.rate = S.rate; u.pitch = S.pitch;
+    let done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
+    /* Some Android builds never fire onend, so guess a max length as a backup. */
+    const guard = setTimeout(finish, 2500 + text.length * 110 / S.rate);
+    u.onend = finish; u.onerror = finish;
+    synth.speak(u);
+  });
+}
+
+/* Play a recorded file if one exists, otherwise use the phone voice. */
+let audioEl = null;
+function speakPhrase(p) {
+  if (!AUDIO_FILES.enabled) return speakTTS(p.text);
+  return new Promise(resolve => {
+    audioEl = new Audio(AUDIO_FILES.base + p.id + AUDIO_FILES.ext);
+    audioEl.playbackRate = S.rate;
+    audioEl.onended = () => resolve();
+    audioEl.onerror = () => speakTTS(p.text).then(resolve);
+    audioEl.play().catch(() => speakTTS(p.text).then(resolve));
+  });
+}
+function stopSpeech() {
+  if (synth) synth.cancel();
+  if (audioEl) { audioEl.pause(); audioEl = null; }
+}
+
+/* ---------------- Player loop ---------------- */
+let playing = false, runToken = 0, gapTimer = null;
+const sleep = (ms, token) => new Promise(r => { gapTimer = setTimeout(r, ms); });
+
+async function playLoop() {
+  const token = ++runToken;
+  while (playing && token === runToken) {
+    const p = current();
+    if (!p) { setPlaying(false); return; }
+    render();
+    $("card").classList.add("speaking");
+    for (let r = 0; r < S.repeat && playing && token === runToken; r++) {
+      if (r > 0) await sleep(1200, token);
+      if (!playing || token !== runToken) break;
+      await speakPhrase(p);
+    }
+    $("card").classList.remove("speaking");
+    if (!playing || token !== runToken) return;
+    status("Next in " + S.gap + " seconds");
+    await sleep(S.gap * 1000, token);
+    if (!playing || token !== runToken) return;
+    advance(1, false);
+  }
+}
+function setPlaying(on) {
+  playing = on;
+  $("playIcon").innerHTML = on ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+  $("playBtn").setAttribute("aria-label", on ? "Pause" : "Play");
+  if (on) { wakeOn(); playLoop(); }
+  else { runToken++; clearTimeout(gapTimer); stopSpeech(); $("card").classList.remove("speaking"); wakeOff(); status("Paused"); }
+}
+function advance(step, userAction) {
+  if (!list.length) return;
+  pos = (pos + step + list.length) % list.length;
+  if (pos === 0 && step > 0 && S.shuffle) buildList();
+  if (userAction && playing) { runToken++; clearTimeout(gapTimer); stopSpeech(); playLoop(); }
+  else render();
+}
+
+/* ---------------- Screen wake lock ---------------- */
+let wakeLock = null;
+async function wakeOn() {
+  if (!S.wake || !("wakeLock" in navigator)) return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+function wakeOff() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && playing) wakeOn(); });
+
+/* ---------------- Rendering ---------------- */
+const $ = id => document.getElementById(id);
+function status(t) { $("status").textContent = t; }
+let lastRendered = "";
+function render() {
+  const p = current();
+  const el = $("phrase");
+  if (!p) {
+    el.innerHTML = '<div class="empty">' + (S.favOnly ? "No saved favorites here yet. Tap Save on a phrase you love." : "Nothing to show. Try another theme or unhide some phrases.") + "</div>";
+    $("themeLabel").textContent = ""; $("counter").textContent = "";
+    $("favBtn").style.visibility = $("hideBtn").style.visibility = "hidden";
+    return;
+  }
+  $("favBtn").style.visibility = $("hideBtn").style.visibility = "visible";
+  if (p.id !== lastRendered) {
+    el.classList.add("fade");
+    setTimeout(() => { el.textContent = p.text; el.classList.remove("fade"); }, lastRendered ? 200 : 0);
+    lastRendered = p.id;
+  }
+  $("themeLabel").textContent = p.themeName;
+  $("counter").textContent = (pos + 1) + " of " + list.length;
+  const f = favs.has(p.id);
+  $("favBtn").classList.toggle("faved", f);
+  $("favBtn").innerHTML = (f ? "&#9829;" : "&#9825;") + " <span>" + (f ? "Saved" : "Save") + "</span>";
+  S.lastId = p.id; save();
+  if (!playing) status("");
+}
+function renderChips() {
+  const c = $("chips");
+  c.innerHTML = "";
+  const add = (label, on, fn, cls) => {
+    const b = document.createElement("button");
+    b.className = "chip" + (cls ? " " + cls : "") + (on ? " on" : "");
+    b.innerHTML = label; b.onclick = fn; c.appendChild(b);
+  };
+  add("&#9829; Favorites" + (favs.size ? " (" + favs.size + ")" : ""), S.favOnly, () => { S.favOnly = !S.favOnly; refilter(); }, "fav");
+  add("All", S.theme === "all", () => { S.theme = "all"; refilter(); });
+  THEMES.forEach(t => add(t.name, S.theme === t.id, () => { S.theme = t.id; refilter(); }));
+}
+function refilter() {
+  const keep = current() && current().id;
+  save(); renderChips(); buildList(keep);
+  if (playing) { runToken++; clearTimeout(gapTimer); stopSpeech(); playLoop(); } else render();
+}
+function renderHidden() {
+  $("hiddenCount").textContent = hidden.size;
+  const ul = $("hiddenList");
+  ul.innerHTML = "";
+  if (!hidden.size) { ul.innerHTML = '<li style="color:var(--muted)">None hidden.</li>'; return; }
+  [...hidden].forEach(id => {
+    const p = BY_ID[id]; if (!p) return;
+    const li = document.createElement("li");
+    const span = document.createElement("span"); span.textContent = p.text;
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = "Unhide";
+    b.onclick = () => { hidden.delete(id); save(); renderHidden(); buildList(current() && current().id); render(); };
+    li.append(span, b); ul.appendChild(li);
+  });
+}
+function renderSettings() {
+  $("rate").value = S.rate; $("rateVal").textContent = Number(S.rate).toFixed(2) + "x";
+  $("pitch").value = S.pitch; $("pitchVal").textContent = Number(S.pitch).toFixed(2);
+  $("gap").value = S.gap; $("gapVal").textContent = S.gap + " sec";
+  document.querySelectorAll("#repeatSeg button").forEach(b => b.classList.toggle("on", +b.dataset.v === S.repeat));
+  document.querySelectorAll("#wakeSeg button").forEach(b => b.classList.toggle("on", +b.dataset.v === S.wake));
+  $("shuffleBtn").classList.toggle("on", S.shuffle);
+  renderHidden();
+}
+
+/* ---------------- Wire up ---------------- */
+$("playBtn").onclick = () => setPlaying(!playing);
+$("nextBtn").onclick = () => advance(1, true);
+$("prevBtn").onclick = () => advance(-1, true);
+$("speakBtn").onclick = () => { if (current()) { if (playing) setPlaying(false); speakPhrase(current()); status(""); } };
+$("phrase").onclick = () => $("speakBtn").onclick();
+$("shuffleBtn").onclick = () => { S.shuffle = !S.shuffle; status(S.shuffle ? "Shuffle on" : "Shuffle off"); refilter(); renderSettings(); };
+$("favBtn").onclick = () => {
+  const p = current(); if (!p) return;
+  if (favs.has(p.id)) favs.delete(p.id); else favs.add(p.id);
+  save(); renderChips(); render();
+};
+$("hideBtn").onclick = () => {
+  const p = current(); if (!p) return;
+  hidden.add(p.id); favs.delete(p.id); save();
+  list.splice(pos, 1); if (pos >= list.length) pos = 0;
+  renderChips(); renderSettings(); status("Hidden. You can bring it back in settings.");
+  if (playing) { runToken++; clearTimeout(gapTimer); stopSpeech(); playLoop(); } else render();
+};
+// Swipe left or right on the card to move between phrases
+let touchX = null;
+$("card").addEventListener("touchstart", e => { touchX = e.touches[0].clientX; }, { passive: true });
+$("card").addEventListener("touchend", e => {
+  if (touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX; touchX = null;
+  if (Math.abs(dx) > 60) advance(dx < 0 ? 1 : -1, true);
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+  if (e.code === "ArrowRight") advance(1, true);
+  if (e.code === "ArrowLeft") advance(-1, true);
+});
+
+const openSheet = on => { $("sheet").classList.toggle("open", on); $("sheetBg").classList.toggle("open", on); };
+$("openSettings").onclick = () => { renderSettings(); openSheet(true); };
+$("closeSettings").onclick = () => openSheet(false);
+$("sheetBg").onclick = () => openSheet(false);
+$("voiceSel").onchange = e => { S.voiceURI = e.target.value; save(); speakTTS("You are valuable."); };
+$("rate").oninput = e => { S.rate = +e.target.value; save(); renderSettings(); };
+$("pitch").oninput = e => { S.pitch = +e.target.value; save(); renderSettings(); };
+$("gap").oninput = e => { S.gap = +e.target.value; save(); renderSettings(); };
+$("rate").onchange = $("pitch").onchange = () => speakTTS("You bring stability to the family.");
+$("repeatSeg").onclick = e => { if (e.target.dataset.v) { S.repeat = +e.target.dataset.v; save(); renderSettings(); } };
+$("wakeSeg").onclick = e => { if (e.target.dataset.v) { S.wake = +e.target.dataset.v; save(); renderSettings(); if (!S.wake) wakeOff(); else if (playing) wakeOn(); } };
+$("testVoice").onclick = () => speakTTS(current() ? current().text : "You are valuable.");
+$("resetVoice").onclick = () => { S.rate = DEFAULTS.rate; S.pitch = DEFAULTS.pitch; S.voiceURI = ""; loadVoices(); save(); renderSettings(); };
+$("toggleHiddenList").onclick = () => { const ul = $("hiddenList"); ul.hidden = !ul.hidden; $("toggleHiddenList").textContent = ul.hidden ? "Show list" : "Hide list"; };
+$("unhideAll").onclick = () => { hidden.clear(); save(); renderHidden(); buildList(current() && current().id); render(); };
+$("aboutLine").textContent = ALL.length + " affirmations in " + THEMES.length + " themes. Favorites and hidden phrases are saved on this device.";
+
+if (synth) {
+  loadVoices();
+  synth.onvoiceschanged = loadVoices;
+  setTimeout(loadVoices, 800);
+} else {
+  $("voiceHint").textContent = "This browser cannot speak out loud. Try Chrome on Android.";
+}
+
+renderChips(); buildList(S.lastId); renderSettings(); render();
+status("Tap play to begin");
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
