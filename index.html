@@ -602,7 +602,9 @@ if (synth) {
   $("voiceHint").textContent = "This browser cannot speak out loud. Try Chrome on Android.";
 }
 
-renderChips(); buildList(S.lastId); renderSettings(); render();
+/* Every time the page opens, shuffle is on and it starts at a random phrase. */
+S.shuffle = true; save();
+renderChips(); buildList(); renderSettings(); render();
 loadAudioManifest();
 status("Tap play to begin");
 
