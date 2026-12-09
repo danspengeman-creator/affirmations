@@ -182,8 +182,17 @@
 <section class="sheet" id="sheet" aria-label="Settings">
   <h2>Voice and playback <button class="icon-btn" id="closeSettings" aria-label="Close">&#10005;</button></h2>
 
+  <div class="field" id="sourceField" hidden>
+    <label>Who reads the phrases</label>
+    <div class="seg" id="sourceSeg">
+      <button data-v="rec">Recorded voice</button><button data-v="tts">Phone voice</button>
+    </div>
+    <p class="hint" id="recHint"></p>
+    <div class="row"><button class="btn" id="saveOffline">Save audio for offline</button></div>
+  </div>
+
   <div class="field">
-    <label for="voiceSel">Voice</label>
+    <label for="voiceSel">Phone voice</label>
     <select id="voiceSel"></select>
     <p class="hint" id="voiceHint">Voices come from your phone. On Android, the most natural ones are usually Google voices. You can add more in Settings &gt; Accessibility &gt; Text-to-speech output &gt; Speech Services by Google &gt; Install voice data.</p>
   </div>
@@ -192,7 +201,7 @@
     <input type="range" id="rate" min="0.5" max="1.5" step="0.05">
   </div>
   <div class="field">
-    <label for="pitch">Pitch <b id="pitchVal"></b></label>
+    <label for="pitch">Pitch (phone voice only) <b id="pitchVal"></b></label>
     <input type="range" id="pitch" min="0.5" max="1.5" step="0.05">
   </div>
   <div class="row"><button class="btn" id="testVoice">Test voice</button><button class="btn" id="resetVoice">Reset voice settings</button></div>
@@ -244,13 +253,14 @@ const THEMES = [
 ];
 
 /* ==========================================================
-   Audio source. Today every phrase is spoken by the phone's
-   built-in text-to-speech. To switch to recorded AI voice
-   files later, drop files named by phrase id (for example
-   audio/worth-001.mp3) into the repo and set enabled: true.
-   Any phrase without a file falls back to the phone voice.
+   Recorded voice. tools/make_voice.py saves audio/<id>.mp3
+   (for example audio/worth-001.mp3) plus audio/manifest.json,
+   which lists every phrase that has a file. Phrases without
+   a file are read by the phone's built-in voice instead.
    ========================================================== */
-const AUDIO_FILES = { enabled: false, base: "audio/", ext: ".mp3" };
+const AUDIO = { base: "audio/", ext: ".mp3", files: {} };
+const hasRec = p => !!(p && AUDIO.files[p.id]);
+const recUrl = p => AUDIO.base + p.id + AUDIO.ext + "?v=" + AUDIO.files[p.id];
 
 const ALL = [];
 THEMES.forEach(t => t.items.forEach((text, i) => {
@@ -260,7 +270,7 @@ const BY_ID = Object.fromEntries(ALL.map(p => [p.id, p]));
 
 /* ---------------- Saved state ---------------- */
 const KEY = "affirmations.v1";
-const DEFAULTS = { theme: "all", favOnly: false, shuffle: true, voiceURI: "", rate: 0.9, pitch: 1.0, gap: 4, repeat: 1, wake: 1, favs: [], hidden: [], lastId: "" };
+const DEFAULTS = { source: "rec", theme: "all", favOnly: false, shuffle: true, voiceURI: "", rate: 0.9, pitch: 1.0, gap: 4, repeat: 1, wake: 1, favs: [], hidden: [], lastId: "" };
 let S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}"));
 const favs = new Set(S.favs), hidden = new Set(S.hidden);
 function save() { S.favs = [...favs]; S.hidden = [...hidden]; localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -331,21 +341,82 @@ function speakTTS(text) {
   });
 }
 
-/* Play a recorded file if one exists, otherwise use the phone voice. */
-let audioEl = null;
-function speakPhrase(p) {
-  if (!AUDIO_FILES.enabled) return speakTTS(p.text);
+/* Play a recorded file if one exists, otherwise use the phone voice.
+   One audio element is reused so phones keep allowing playback after the
+   first tap. Files are loaded as blobs, which plays reliably from the
+   offline cache on both Android and iPhone. */
+const audioEl = new Audio();
+audioEl.preload = "auto";
+let audioUrl = "", audioDone = null;
+function finishAudio() { const d = audioDone; audioDone = null; if (d) d(); }
+audioEl.onended = finishAudio;
+audioEl.onerror = finishAudio;
+async function getAudioBlob(p) {
+  const r = await fetch(recUrl(p));
+  if (!r.ok) throw new Error("audio " + r.status);
+  return r.blob();
+}
+async function speakPhrase(p) {
+  if (S.source !== "rec" || !hasRec(p)) return speakTTS(p.text);
+  const myToken = runToken;
+  let blob;
+  try { blob = await getAudioBlob(p); } catch (e) { return speakTTS(p.text); }
+  if (myToken !== runToken) return;
+  stopSpeech();
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = URL.createObjectURL(blob);
   return new Promise(resolve => {
-    audioEl = new Audio(AUDIO_FILES.base + p.id + AUDIO_FILES.ext);
-    audioEl.playbackRate = S.rate;
-    audioEl.onended = () => resolve();
-    audioEl.onerror = () => speakTTS(p.text).then(resolve);
-    audioEl.play().catch(() => speakTTS(p.text).then(resolve));
+    audioDone = resolve;
+    audioEl.src = audioUrl;
+    audioEl.defaultPlaybackRate = audioEl.playbackRate = S.rate;
+    audioEl.play().catch(() => { audioDone = null; speakTTS(p.text).then(resolve); });
   });
 }
 function stopSpeech() {
   if (synth) synth.cancel();
-  if (audioEl) { audioEl.pause(); audioEl = null; }
+  if (!audioEl.paused) audioEl.pause();
+  finishAudio();
+}
+/* Phones only allow sound that starts from a tap. Playing a tiny silent
+   clip on the first tap unlocks the audio element for later phrases. */
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return; audioUnlocked = true;
+  audioEl.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+  audioEl.play().then(() => audioEl.pause()).catch(() => {});
+}
+document.addEventListener("pointerdown", unlockAudio, { capture: true });
+document.addEventListener("keydown", unlockAudio, { capture: true });
+
+async function loadAudioManifest() {
+  try {
+    const r = await fetch(AUDIO.base + "manifest.json", { cache: "no-cache" });
+    if (!r.ok) return;
+    const m = await r.json();
+    AUDIO.files = m.files || {};
+  } catch (e) { /* offline with no saved copy, or no audio yet */ }
+  renderSettings();
+}
+
+/* Download every recorded file into the offline cache. */
+async function saveOffline() {
+  const btn = $("saveOffline");
+  const todo = ALL.filter(hasRec);
+  if (!todo.length) return;
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  btn.disabled = true;
+  let done = 0, failed = 0;
+  const worker = async () => {
+    while (todo.length) {
+      const p = todo.shift();
+      try { await getAudioBlob(p); } catch (e) { failed++; }
+      done++;
+      btn.textContent = "Saving " + done + " of " + (done + todo.length) + "...";
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  btn.disabled = false;
+  btn.textContent = failed ? "Saved, but " + failed + " failed. Tap to retry" : "All audio saved for offline";
 }
 
 /* ---------------- Player loop ---------------- */
@@ -455,6 +526,12 @@ function renderHidden() {
   });
 }
 function renderSettings() {
+  const recCount = ALL.filter(hasRec).length;
+  $("sourceField").hidden = !recCount;
+  document.querySelectorAll("#sourceSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === S.source));
+  $("recHint").textContent = recCount === ALL.length
+    ? "All " + ALL.length + " phrases have a recorded voice."
+    : recCount + " of " + ALL.length + " phrases have a recorded voice. The rest use the phone voice.";
   $("rate").value = S.rate; $("rateVal").textContent = Number(S.rate).toFixed(2) + "x";
   $("pitch").value = S.pitch; $("pitchVal").textContent = Number(S.pitch).toFixed(2);
   $("gap").value = S.gap; $("gapVal").textContent = S.gap + " sec";
@@ -509,7 +586,9 @@ $("gap").oninput = e => { S.gap = +e.target.value; save(); renderSettings(); };
 $("rate").onchange = $("pitch").onchange = () => speakTTS("You bring stability to the family.");
 $("repeatSeg").onclick = e => { if (e.target.dataset.v) { S.repeat = +e.target.dataset.v; save(); renderSettings(); } };
 $("wakeSeg").onclick = e => { if (e.target.dataset.v) { S.wake = +e.target.dataset.v; save(); renderSettings(); if (!S.wake) wakeOff(); else if (playing) wakeOn(); } };
-$("testVoice").onclick = () => speakTTS(current() ? current().text : "You are valuable.");
+$("testVoice").onclick = () => { if (playing) setPlaying(false); if (current()) speakPhrase(current()); else speakTTS("You are valuable."); };
+$("sourceSeg").onclick = e => { if (e.target.dataset.v) { S.source = e.target.dataset.v; save(); renderSettings(); } };
+$("saveOffline").onclick = saveOffline;
 $("resetVoice").onclick = () => { S.rate = DEFAULTS.rate; S.pitch = DEFAULTS.pitch; S.voiceURI = ""; loadVoices(); save(); renderSettings(); };
 $("toggleHiddenList").onclick = () => { const ul = $("hiddenList"); ul.hidden = !ul.hidden; $("toggleHiddenList").textContent = ul.hidden ? "Show list" : "Hide list"; };
 $("unhideAll").onclick = () => { hidden.clear(); save(); renderHidden(); buildList(current() && current().id); render(); };
@@ -524,6 +603,7 @@ if (synth) {
 }
 
 renderChips(); buildList(S.lastId); renderSettings(); render();
+loadAudioManifest();
 status("Tap play to begin");
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
