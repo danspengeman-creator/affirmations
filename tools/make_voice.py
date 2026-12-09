@@ -16,7 +16,7 @@ Your API key
   set it asks you to paste the key (it stays hidden and is never saved).
 
 Options
-  --voice ID      use a different voice (see --list-voices)
+  --voice NAME    use a different voice by name or ID (see --list-voices)
   --list-voices   print the voices on your account with their IDs, then stop
   --test          only make the first 3 phrases so you can hear the voice first
   --redo          make every file again (for example after changing voice)
@@ -36,9 +36,10 @@ import urllib.request
 # ----------------------------------------------------------------------------
 # Settings you might want to change
 # ----------------------------------------------------------------------------
-# "George": a warm, calm premade voice that every ElevenLabs account has.
-# Run with --list-voices to see others, then put the ID you like here.
-VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
+# The voice to use. Put either the voice's name as it shows under
+# My Voices on ElevenLabs (for example "Jenna") or its voice ID.
+# Run list-voices.bat to see the names and IDs on your account.
+VOICE = "Jenna"
 # Newest high quality model. If your plan rejects it, try "eleven_multilingual_v2".
 MODEL_ID = "eleven_v4"
 # 64 kbps keeps each file around 25 KB while still sounding clean on a phone.
@@ -117,7 +118,35 @@ def list_voices(key):
         labels = v.get("labels") or {}
         desc = ", ".join(x for x in (labels.get("gender"), labels.get("accent"), labels.get("description") or labels.get("descriptive"), labels.get("age")) if x)
         print(f"{v['voice_id']:<24} {v.get('name', '')[:22]:<22} {desc}")
-    print("\nTo use one, run:  make-voice.bat --voice THE_ID  (or edit VOICE_ID at the top of make_voice.py)")
+    print('\nTo use one, open make_voice.py in Notepad and put its name or ID after VOICE = near the top.')
+
+
+def resolve_voice(key, wanted):
+    """Turn a voice name like "Jenna" into its ID. Returns (id, name)."""
+    try:
+        voices = json.loads(request("GET", "/voices", key)).get("voices", [])
+    except urllib.error.HTTPError as e:
+        if re.fullmatch(r"[A-Za-z0-9]{20}", wanted):
+            return wanted, wanted
+        sys.exit(f"Could not read your voices ({error_text(e)}). Allow Voices (read) on your API key, "
+                 "or put the voice ID instead of its name in make_voice.py.")
+    for v in voices:
+        if v["voice_id"] == wanted:
+            return v["voice_id"], v.get("name", wanted)
+    w = wanted.strip().lower()
+    exact = [v for v in voices if v.get("name", "").strip().lower() == w]
+    close = exact or [v for v in voices if v.get("name", "").strip().lower().startswith(w)]
+    if len(close) == 1:
+        return close[0]["voice_id"], close[0].get("name", wanted)
+    if len(close) > 1:
+        print(f'More than one voice is called "{wanted}":')
+        for v in close:
+            print(f'  {v["voice_id"]}  {v.get("name", "")}')
+        sys.exit("Put the ID of the one you want after VOICE = in make_voice.py and run again.")
+    sys.exit(f'No voice called "{wanted}" is in your account.\n'
+             "If you found it in the ElevenLabs Voice Library, open it there and click "
+             '"Add to my voices" first, then run this again.\n'
+             "Run list-voices.bat to see the voices you can use.")
 
 
 def show_balance(key):
@@ -163,7 +192,7 @@ def make_one(key, voice, text):
 
 def main():
     ap = argparse.ArgumentParser(description="Make ElevenLabs audio for the Affirmations app.")
-    ap.add_argument("--voice", default=VOICE_ID)
+    ap.add_argument("--voice", default=VOICE)
     ap.add_argument("--list-voices", action="store_true")
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--redo", action="store_true")
@@ -174,6 +203,9 @@ def main():
     if args.list_voices:
         list_voices(key)
         return
+
+    voice_id, voice_name = resolve_voice(key, args.voice)
+    print(f"Voice: {voice_name} ({voice_id})")
 
     os.makedirs(AUDIO_DIR, exist_ok=True)
     manifest = {"files": {}}
@@ -191,7 +223,7 @@ def main():
 
     todo = []
     for pid, text in phrases:
-        fp = fingerprint(text, args.voice, MODEL_ID)
+        fp = fingerprint(text, voice_id, MODEL_ID)
         path = os.path.join(AUDIO_DIR, pid + ".mp3")
         if not args.redo and os.path.exists(path) and os.path.getsize(path) > 0 and files.get(pid) == fp:
             continue
@@ -217,7 +249,7 @@ def main():
     for n, (pid, text, fp, path) in enumerate(todo, start=1):
         print(f"[{n}/{len(todo)}] {pid}: {text}")
         try:
-            audio = make_one(key, args.voice, text)
+            audio = make_one(key, voice_id, text)
         except RuntimeError as e:
             msg = str(e)
             print(f"\nStopped on {pid}: {msg}")
@@ -229,7 +261,7 @@ def main():
             elif "401" in msg:
                 print("The key was refused. Check it is copied correctly and has Text to Speech access.")
             elif "voice" in low:
-                print("That voice ID was not found. Run make-voice.bat --list-voices to see yours.")
+                print("That voice was not accepted. Library voices need a paid plan to use through the API.")
             break
         tmp = path + ".part"
         with open(tmp, "wb") as f:
@@ -240,9 +272,11 @@ def main():
         # Save progress every few files so a closed window loses nothing.
         if made % 10 == 0:
             write_manifest(manifest)
+    manifest["voice"] = f"{voice_name} ({voice_id})"
     write_manifest(manifest)
     mins = (time.time() - start) / 60
     print(f"\nDone. Made {made} file(s) in {mins:.1f} minutes. {len(files)} phrases now have audio.")
+    print(f"Voice used: {voice_name} ({voice_id})")
     print(f"Files are in: {AUDIO_DIR}")
 
 

@@ -35,19 +35,21 @@ character, so check your plan first:
 4. Click **Create** and **Copy** the key. Keep it private, like a password.
    The script never saves it, so you will paste it each time you run it.
 
-## 4. Pick a voice (optional)
+## 4. Pick a voice
 
-The default is **George**, a warm and calm voice every account has.
+The script is set to use **Jenna**. It looks the voice up by name in your
+**My Voices** list on ElevenLabs, so:
 
-- To hear it first, double-click **test-voice.bat** in the `tools` folder. Paste your key
-  (right-click pastes, and nothing shows while you paste, which is normal), press Enter,
-  then type `y`. It makes 3 files in the new `audio` folder. Double-click one to listen.
-  This uses about 100 characters.
-- To see other voices, double-click **list-voices.bat**. It prints each voice with its ID.
-  You can also browse and preview voices on the ElevenLabs site under **Voices**.
-- To switch voices, right-click **make_voice.py**, choose **Edit** (or open it in Notepad),
-  replace the ID after `VOICE_ID =` near the top with the one you like, and save.
-  Any files made in the old voice get remade automatically next run.
+- If Jenna came from the **Voice Library**, open her there and click **Add to my voices** first.
+  (Voice Library voices only work through the API on a paid plan.)
+- To check, double-click **list-voices.bat**. It prints every voice the script can use.
+- To hear it first, double-click **test-voice.bat**. Paste your key (right-click pastes, and
+  nothing shows while you paste, which is normal), press Enter, then type `y`. The window
+  shows **Voice: Jenna ...** at the top. It makes 3 files in the `audio` folder. Double-click
+  one to listen. This uses about 100 characters.
+- To use a different voice later, right-click **make_voice.py**, choose **Edit in Notepad**,
+  change the name after `VOICE =` near the top (keep the quotes) and save. Files made in
+  the old voice get remade automatically on the next run.
 
 ## 5. Make all the audio
 
